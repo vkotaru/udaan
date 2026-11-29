@@ -163,7 +163,15 @@ def _m6():
     return mdl, 12.5, {"root_position": move.start}
 
 
-def _tethered(system: str, num_links: int, num_quadrotors: int, duration: float, start, end):
+def _tethered(
+    system: str,
+    num_links: int,
+    num_quadrotors: int,
+    duration: float,
+    start,
+    end,
+    hose_length: float = 3.0,
+):
     """Fly the top vehicle from ``start`` to ``end`` (fractions of the hose length)."""
     from udaan.flatness.tethered_hose import TetherBlend
     from udaan.models.tethered_hose import TetheredHoseMujoco, TetheredQuadrotorMujoco
@@ -171,7 +179,12 @@ def _tethered(system: str, num_links: int, num_quadrotors: int, duration: float,
     if system == "m7":
         mdl = TetheredQuadrotorMujoco(render=False, num_links=num_links)
     else:
-        mdl = TetheredHoseMujoco(render=False, num_links=num_links, num_quadrotors=num_quadrotors)
+        mdl = TetheredHoseMujoco(
+            render=False,
+            num_links=num_links,
+            num_quadrotors=num_quadrotors,
+            hose_length=hose_length,
+        )
     L = mdl.hose_length
     ref = TetherBlend(
         mdl.hose_controller.flat_map,
@@ -235,21 +248,21 @@ SHOTS: dict[str, Shot] = {
     ),
     "m8": Shot(
         "tethered_hose.gif",
-        lambda: _tethered("m8", 9, 3, 16.0, (0.15, 0.97), (0.78, 0.6)),
+        lambda: _tethered("m8", 9, 3, 24.0, (-0.171, 0.97), (0.762, 0.64), hose_length=6.0),
         ("quad2",),
         azimuth=90.0,
         elevation=-12.0,
-        zoom=0.85,
-        obstacle=(1.25, 1.75, 0.6),
+        zoom=0.95,
+        obstacle=(0.62, 1.02, 0.39),
     ),
     "m8-pair": Shot(
         "tethered_hose_pair.gif",
-        lambda: _tethered("m8", 8, 2, 10.0, (0.15, 0.97), (0.78, 0.6)),
+        lambda: _tethered("m8", 8, 2, 16.0, (-0.171, 0.97), (0.64, 0.762), hose_length=6.0),
         ("quad1",),
         azimuth=90.0,
         elevation=-12.0,
-        zoom=0.85,
-        obstacle=(1.2, 1.7, 0.75),
+        zoom=0.95,
+        obstacle=(0.73, 1.33, 0.46),
     ),
     "fleet": Shot(
         "fleet_l1.gif",
