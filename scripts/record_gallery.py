@@ -163,15 +163,7 @@ def _m6():
     return mdl, 12.5, {"root_position": move.start}
 
 
-def _tethered(
-    system: str,
-    num_links: int,
-    num_quadrotors: int,
-    duration: float,
-    start,
-    end,
-    hose_length: float = 3.0,
-):
+def _tethered(system: str, num_links: int, num_quadrotors: int, duration: float, start, end):
     """Fly the top vehicle from ``start`` to ``end`` (fractions of the hose length)."""
     from udaan.flatness.tethered_hose import TetherBlend
     from udaan.models.tethered_hose import TetheredHoseMujoco, TetheredQuadrotorMujoco
@@ -179,12 +171,7 @@ def _tethered(
     if system == "m7":
         mdl = TetheredQuadrotorMujoco(render=False, num_links=num_links)
     else:
-        mdl = TetheredHoseMujoco(
-            render=False,
-            num_links=num_links,
-            num_quadrotors=num_quadrotors,
-            hose_length=hose_length,
-        )
+        mdl = TetheredHoseMujoco(render=False, num_links=num_links, num_quadrotors=num_quadrotors)
     L = mdl.hose_length
     ref = TetherBlend(
         mdl.hose_controller.flat_map,
@@ -194,6 +181,63 @@ def _tethered(
         start_time=1.0,
     )
     mdl.hose_controller.setpoint = ref.get
+    return mdl, duration + 3.0, {}
+
+
+GAIN_PERIOD = 0.05  # s between LQR re-solves along a grasp reference
+
+
+def _schedule_gain(ctrl, period: float) -> None:
+    """Re-solve ``ctrl``'s LQR at the reference it is handed, every ``period`` s.
+
+    The tethered controller's own gain is solved once, at the start trim, and
+    carried round the anchor; a grasp pose is not a rotation of that trim.
+    """
+    compute = ctrl.compute
+    last = [-np.inf]
+
+    def scheduled(t, state, reference=None):
+        if reference is not None and t - last[0] >= period - 1e-9:
+            ref, inputs = reference
+            ctrl.set_gain_from(*ctrl.linearize(ref, inputs), ref.link_attitudes, reference=ref)
+            last[0] = t
+        return compute(t, state, reference)
+
+    ctrl.compute = scheduled
+
+
+def _tethered_grasp(
+    num_links: int, num_quadrotors: int, hose_length: float, start, ends, duration: float
+):
+    """Fly M8 from the evenly spaced trim at ``start`` to vehicles held at ``ends``.
+
+    ``start`` is the top vehicle's ``(x, z)`` as fractions of the hose length;
+    ``ends`` lists every vehicle's ``(x, z)`` in metres, bottom first. The
+    flat tensions blend between the two trims as in ``TetherBlend``.
+    """
+    from udaan.flatness.tethered_hose import TetherBlend
+    from udaan.models.tethered_hose import TetheredHoseMujoco
+    from udaan.utils.hose import tethered_trim
+
+    mdl = TetheredHoseMujoco(
+        render=False,
+        num_links=num_links,
+        num_quadrotors=num_quadrotors,
+        hose_length=hose_length,
+    )
+    fm = mdl.hose_controller.flat_map
+    top = np.array([start[0] * hose_length, 0.0, start[1] * hose_length])
+    ref = TetherBlend(fm, top, top, duration, start_time=1.0)
+    ref.end_trim = tethered_trim(
+        fm.link_lengths,
+        fm.vertex_total_masses,
+        fm.attachments,
+        np.array([[x, 0.0, z] for x, z in ends]),
+        anchor=fm.anchor,
+        gravity=fm.gravity,
+    )
+    mdl.hose_controller.setpoint = ref.get
+    _schedule_gain(mdl.hose_controller, GAIN_PERIOD)
     return mdl, duration + 3.0, {}
 
 
@@ -248,21 +292,23 @@ SHOTS: dict[str, Shot] = {
     ),
     "m8": Shot(
         "tethered_hose.gif",
-        lambda: _tethered("m8", 9, 3, 24.0, (-0.171, 0.97), (0.762, 0.64), hose_length=6.0),
+        lambda: _tethered_grasp(
+            12, 3, 6.0, (0.15, 0.97), [(0.8, 1.75), (2.5, 0.9), (4.3, 0.6)], 28.0
+        ),
         ("quad2",),
         azimuth=90.0,
         elevation=-12.0,
-        zoom=0.95,
-        obstacle=(0.62, 1.02, 0.39),
+        zoom=1.0,
+        obstacle=(1.0, 1.5, 1.0),
     ),
     "m8-pair": Shot(
         "tethered_hose_pair.gif",
-        lambda: _tethered("m8", 8, 2, 16.0, (-0.171, 0.97), (0.64, 0.762), hose_length=6.0),
+        lambda: _tethered_grasp(8, 2, 4.0, (0.15, 0.97), [(0.8, 1.75), (2.3, 0.6)], 16.0),
         ("quad1",),
         azimuth=90.0,
         elevation=-12.0,
-        zoom=0.95,
-        obstacle=(0.73, 1.33, 0.46),
+        zoom=1.0,
+        obstacle=(1.0, 1.5, 0.78),
     ),
     "fleet": Shot(
         "fleet_l1.gif",
