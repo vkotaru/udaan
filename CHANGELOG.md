@@ -7,8 +7,9 @@
   with it.
 - The README gallery is a 4 × 3 grid. M6 and M7 fly their 8-link cable over a box. M8 flies
   a grasp over a box with three quadrotors on a 12-link tether, and a new tile does the same
-  with two on an 8-link tether: the first vehicle holds on the anchor side, the last ends below
-  the box top on the far side. The grasp re-solves the LQR at the reference every 50 ms
+  with two on an 8-link tether. The vehicles start side by side with the tether sagging
+  between them; the first holds on the anchor side and the last descends below the box top on
+  the far side. The grasp re-solves the LQR at the reference every 50 ms
   (`set_gain_from`). `scripts/record_gallery.py` draws the box in the video only and checks
   the flight clears it.
 - The generated-asset cache replaces a `scene.xml` that differs from the packaged one, so a
