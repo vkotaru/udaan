@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.0.1 — 2026-12-01
 
 - The shared MuJoCo scene (`scene.xml`) has a white sky and a near-white floor, so the
   vehicles stand out in the viewer and in recorded videos. The README gallery is re-recorded
