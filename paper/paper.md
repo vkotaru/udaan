@@ -42,15 +42,16 @@ Research on cable-suspended aerial transport has produced geometric controllers
 on $SE(3)\times S^2$ [@sreenath2013geometric; @lee2018geometric], flatness-based
 trajectory generation [@sreenath2013trajectory; @kotaru2017differential], and
 controllers for flexible cables and hoses [@goodarzi2014geometric;
-@kotaru2020hose]. Most of these were implemented as one-off MATLAB or C++ code
-for a single paper, so comparing a new method against them starts with
+@kotaru2020hose]. Their implementations, the author's own included, were
+written for individual papers in MATLAB, C++ and Python and were not maintained
+as reusable software, so comparing a new method against them starts with
 re-implementing the baselines.
 
 `udaan` provides one maintained implementation of these models and controllers.
 It is meant for researchers who need established baselines to compare a new
 controller or estimator against; for anyone who needs dynamically feasible
-references for a cable system; for reinforcement-learning work that needs a
-known-good expert or residual baseline; and for students learning geometric and
+references for a cable system; for learning-based control that needs a
+known-good expert controller; and for students learning geometric and
 flatness-based control on concrete systems.
 
 # State of the field
@@ -62,15 +63,16 @@ aerodynamics for education and research; Flightmare [@song2020flightmare] pairs 
 fast physics engine with photorealistic rendering. None ships cable-suspended or
 tethered payload models, or the controllers and flatness maps the cable
 literature builds on. Adding them would mean adding a second, coupled multibody
-system and controllers that need exact model parameters to each simulator. We
-built a package around those systems instead, using MuJoCo for the multibody
+system and controllers that need exact model parameters to each simulator.
+`udaan` is built around those systems instead, using MuJoCo for the multibody
 physics and keeping analytical models as the reference the physics backend is
 checked against.
 
 # Software design
 
-The package is layered `core` → `manif` → `flatness` → `control` → `models`, and
-each layer imports only from those before it.
+The package is organised in layers: `core` (constants and types), `manif`
+(manifold types), `flatness` (flat-to-state maps), `control` (controllers) and
+`models` (dynamics and simulation backends).
 
 - **Manifold types.** `SO3` and `S2`, with their tangent bundles, carry attitude
   and cable direction. Their `+` and `-` are retraction and error rather than
