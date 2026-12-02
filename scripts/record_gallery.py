@@ -207,13 +207,13 @@ def _schedule_gain(ctrl, period: float) -> None:
 
 
 def _tethered_grasp(
-    num_links: int, num_quadrotors: int, hose_length: float, start, ends, duration: float
+    num_links: int, num_quadrotors: int, hose_length: float, starts, ends, duration: float
 ):
-    """Fly M8 from the evenly spaced trim at ``start`` to vehicles held at ``ends``.
+    """Fly M8 from vehicles held at ``starts`` to vehicles held at ``ends``.
 
-    ``start`` is the top vehicle's ``(x, z)`` as fractions of the hose length;
-    ``ends`` lists every vehicle's ``(x, z)`` in metres, bottom first. The
-    flat tensions blend between the two trims as in ``TetherBlend``.
+    Both list every vehicle's ``(x, z)`` in metres, bottom first. The flat
+    tensions blend between the two static trims as in ``TetherBlend``, and the
+    reset places the system in the first.
     """
     from udaan.flatness.tethered_hose import TetherBlend
     from udaan.models.tethered_hose import TetheredHoseMujoco
@@ -226,16 +226,20 @@ def _tethered_grasp(
         hose_length=hose_length,
     )
     fm = mdl.hose_controller.flat_map
-    top = np.array([start[0] * hose_length, 0.0, start[1] * hose_length])
+
+    def trim(points):
+        return tethered_trim(
+            fm.link_lengths,
+            fm.vertex_total_masses,
+            fm.attachments,
+            np.array([[x, 0.0, z] for x, z in points]),
+            anchor=fm.anchor,
+            gravity=fm.gravity,
+        )
+
+    top = np.array([starts[-1][0], 0.0, starts[-1][1]])
     ref = TetherBlend(fm, top, top, duration, start_time=1.0)
-    ref.end_trim = tethered_trim(
-        fm.link_lengths,
-        fm.vertex_total_masses,
-        fm.attachments,
-        np.array([[x, 0.0, z] for x, z in ends]),
-        anchor=fm.anchor,
-        gravity=fm.gravity,
-    )
+    ref.start_trim, ref.end_trim = trim(starts), trim(ends)
     mdl.hose_controller.setpoint = ref.get
     _schedule_gain(mdl.hose_controller, GAIN_PERIOD)
     return mdl, duration + 3.0, {}
@@ -293,7 +297,12 @@ SHOTS: dict[str, Shot] = {
     "m8": Shot(
         "tethered_hose.gif",
         lambda: _tethered_grasp(
-            12, 3, 6.0, (0.15, 0.97), [(0.8, 1.75), (2.5, 0.9), (4.3, 0.6)], 28.0
+            12,
+            3,
+            6.0,
+            [(0.8, 1.75), (2.3, 1.9), (3.8, 2.0)],
+            [(0.8, 1.75), (2.5, 0.9), (4.3, 0.6)],
+            14.0,
         ),
         ("quad2",),
         azimuth=90.0,
@@ -303,7 +312,9 @@ SHOTS: dict[str, Shot] = {
     ),
     "m8-pair": Shot(
         "tethered_hose_pair.gif",
-        lambda: _tethered_grasp(8, 2, 4.0, (0.15, 0.97), [(0.8, 1.75), (2.3, 0.6)], 16.0),
+        lambda: _tethered_grasp(
+            8, 2, 4.0, [(0.8, 1.75), (2.2, 1.9)], [(0.8, 1.75), (2.3, 0.6)], 10.0
+        ),
         ("quad1",),
         azimuth=90.0,
         elevation=-12.0,
