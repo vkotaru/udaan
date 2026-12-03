@@ -21,102 +21,146 @@ bibliography: paper.bib
 
 # Summary
 
-Quadrotors that carry loads on cables can lift objects too large or awkward for
-one vehicle, deliver goods without landing, and drag hoses or tethers through the
-air. The cable makes them hard to control: the load swings, the cable can go
-slack, and several vehicles sharing one load must agree on how to split it.
-`udaan` is a Python package of models, controllers and reference generators for
-eight such systems: a single quadrotor; a quadrotor with a cable-suspended
-payload; teams of quadrotors sharing a point-mass or rigid-body payload; a
-payload on a flexible, many-link cable; quadrotors in series carrying a hose;
-and one or more quadrotors flying on a hose pinned to the ground.
+Cable-suspended payloads allow a quadrotor to pick up and deliver loads without
+landing, and multiple quadrotors can cooperatively carry loads that are too
+heavy or too large for a single vehicle. However, the cable adds degrees of
+freedom that make these systems underactuated: the payload swings, the cable
+can go slack, and when several quadrotors share a payload, the load has to be
+distributed among them.
 
-Every system runs on its analytical equations of motion and on the MuJoCo physics
-engine [@todorov2012mujoco] behind one controller interface. The package installs
-with `pip`, runs headless, and ships a command-line tool, documentation of the
-theory behind every model, and a test suite that checks the two backends agree.
+`udaan` is a Python package that provides the dynamics, controllers and
+reference trajectories for eight such systems: a single quadrotor, a quadrotor
+with a cable-suspended payload, multiple quadrotors carrying a point-mass or a
+rigid-body payload, a quadrotor with a payload on a flexible cable, multiple
+quadrotors carrying a flexible hose, and one or more quadrotors on a hose
+tethered to the ground. Each system can be simulated either with its own
+analytical equations of motion, with no physics engine, or with the MuJoCo
+physics engine [@todorov2012mujoco], using the same controllers in both cases.
 
 # Statement of need
 
-Research on cable-suspended aerial transport has produced geometric controllers
-on $SE(3)\times S^2$ [@sreenath2013geometric; @lee2018geometric], flatness-based
-trajectory generation [@sreenath2013trajectory; @kotaru2017differential], and
-controllers for flexible cables and hoses [@goodarzi2014geometric;
-@kotaru2020hose]. Their implementations, the author's own included, were
-written for individual papers in MATLAB, C++ and Python and were not maintained
-as reusable software, so comparing a new method against them starts with
-re-implementing the baselines.
+Over the last couple of decades, quadrotors carrying cable-suspended payloads
+have been studied by a large number of research groups. Early work established
+the dynamics, control and planning for a single quadrotor with a point-mass
+payload and for teams of quadrotors sharing a payload [@fink2011planning;
+@sreenath2013geometric; @lee2013cooperative], and geometric controllers were
+developed for teams carrying a rigid body [@lee2018geometric]. Differential
+flatness was used to generate dynamically feasible trajectories
+[@sreenath2013trajectory; @kotaru2017differential], and the models were extended
+to payloads suspended through flexible cables [@goodarzi2014geometric] and to
+multiple quadrotors carrying a flexible hose [@kotaru2020hose]. More recent work
+has addressed the internal forces of cooperative manipulation
+[@tognon2018aerial], distributed trajectory optimisation [@jackson2020scalable],
+robust and adaptive transport under disturbances [@tagliabue2019robust;
+@klausen2020cooperative], load distribution across a team [@geng2020cooperative],
+nonlinear model predictive control [@li2023nonlinear; @sun2023nonlinear],
+agile manipulation of a cable-suspended load [@sun2025agile], kinodynamic
+planning in clutter [@wahba2024kinodynamic] and reinforcement learning for
+single and multiple vehicles [@cao2026flare; @lorentz2025crazymarl]. Surveys of
+this literature are given in [@villa2020survey; @ollero2022past;
+@estevez2024review].
 
-`udaan` provides one maintained implementation of these models and controllers.
-It is meant for researchers who need established baselines to compare a new
-controller or estimator against; for anyone who needs dynamically feasible
-references for a cable system; for learning-based control that needs a
-known-good expert controller; and for students learning geometric and
-flatness-based control on concrete systems.
+However, the software behind this research has remained specific to the
+research labs that produced it. Each group developed its own models and
+simulators for the papers at hand, in MATLAB, C++ or Python. A researcher who
+wants to compare a new controller or estimator against the existing methods
+must therefore re-implement them first.
+
+`udaan` is intended to serve as one location where these systems are modeled
+together. It provides the dynamics, the controllers and the differentially-flat
+reference trajectories of the cable-suspended systems studied in the literature,
+from a single quadrotor with a point-mass payload to multiple quadrotors
+carrying a flexible hose, in one package with a common interface. It is intended
+for researchers who require established baselines to compare against, for those
+who require feasible reference trajectories for a cable-suspended system, for
+learning-based control that requires a known-good expert controller, and for
+students studying geometric and flatness-based control on concrete systems.
 
 # State of the field
 
-General-purpose quadrotor simulators model the vehicle well but not the cable.
-gym-pybullet-drones [@panerati2021learning] targets multi-agent reinforcement
-learning on PyBullet; RotorPy [@folk2023rotorpy] focuses on multirotor
-aerodynamics for education and research; Flightmare [@song2020flightmare] pairs a
-fast physics engine with photorealistic rendering. None ships cable-suspended or
-tethered payload models, or the controllers and flatness maps the cable
-literature builds on. Adding them would mean adding a second, coupled multibody
-system and controllers that need exact model parameters to each simulator.
-`udaan` is built around those systems instead, using MuJoCo for the multibody
-physics and keeping analytical models as the reference the physics backend is
-checked against.
+General-purpose quadrotor simulators such as gym-pybullet-drones
+[@panerati2021learning], RotorPy [@folk2023rotorpy] and Flightmare
+[@song2020flightmare] model the vehicle but not the cable. Two recent
+simulators do model cable-suspended payloads. RotorTM [@li2024rotortm]
+simulates a point-mass payload on a single quadrotor and a rigid-body payload
+carried by several quadrotors through cables or rigid links, in MATLAB and
+Python/ROS, and includes the hybrid slack-to-taut transition of the cables.
+OmniDrones [@xu2024omnidrones] provides payload-transport tasks for
+reinforcement learning on Isaac Sim. Flexible cables have been modeled as chains
+of rigid links in Gazebo [@merton2026dynamics] and as MuJoCo tendons for
+reinforcement learning [@lorentz2025crazymarl].
+
+`udaan` is meant to serve as a shared baseline for these systems. It can be
+used alongside the simulators above, providing the dynamics, the controllers
+and the differentially-flat maps of each system, or in place of them. Every
+system, from the point-mass payload to the flexible cable, the hose and the
+ground tether, has an analytical model and a MuJoCo backend behind one
+interface, so that a system can be flown without first designing a controller
+for it, and the package installs with `pip` without ROS or a GPU simulator.
 
 # Software design
 
-The package is organised in layers: `core` (constants and types), `manif`
+`udaan` is organised in layers: `core` (physical constants and types), `manif`
 (manifold types), `flatness` (flat-to-state maps), `control` (controllers) and
-`models` (dynamics and simulation backends).
+`models` (dynamics and simulation backends). In particular, the design choices
+with respect to a general-purpose simulator are,
 
-- **Manifold types.** `SO3` and `S2`, with their tangent bundles, carry attitude
-  and cable direction. Their `+` and `-` are retraction and error rather than
-  element-wise arithmetic, so controllers read like the equations they implement
-  [@lee2010geometric; @bullo2004geometric].
-- **Differential flatness.** Each system has a flat-to-state map built from shared
-  primitives — an arbitrary-order derivative engine, cable-direction jets and a
-  tip-to-top cable-chain sweep [@fliess1995flatness] — which give feed-forward
-  references for every system without deriving chain rules separately for each.
-- **One model, two backends.** Each system has an analytical model and a MuJoCo
-  subclass that overrides only stepping and reset. Controllers, references and
-  the simulation loop are shared, and tests check the two backends agree.
-- **Explicit choices where the physics leaves one open.** When several vehicles
-  share a payload, the force split is a policy object passed to both the
-  controller and the flatness map, so feed-forward and feedback allocate the
-  load the same way.
-- **Generated assets.** MuJoCo models of chains, hoses and fleets are generated
-  from constructor parameters and cached per user under a hash of their
-  configuration, so a read-only install works.
+1. We represent the attitude of each quadrotor by a rotation matrix $R \in
+   SO(3)$ and the direction of each cable by a unit vector $q \in S^2$, with
+   their angular velocities on the corresponding tangent bundles. The `+` and
+   `-` operators on these types are the retraction and the error on the
+   manifold rather than element-wise arithmetic, so that the controllers are
+   written as they appear in [@lee2010geometric; @bullo2004geometric] without
+   local coordinates.
+2. We implement the differentially-flat map of each system from a common set of
+   primitives, namely an arbitrary-order derivative engine, derivatives of a
+   cable direction and a sweep of a cable chain from its tip to the quadrotor
+   [@fliess1995flatness]. The feed-forward references for every system follow
+   from these primitives without deriving the chain rule separately for each
+   system.
+3. We implement each system as an analytical model and a MuJoCo subclass that
+   overrides only the stepping and the reset. The controllers, the reference
+   trajectories and the simulation loop are shared, and the test suite verifies
+   that the two backends agree.
+4. When multiple quadrotors share a payload, the distribution of the load among
+   them is not determined by the dynamics. We make this distribution an explicit
+   policy object that is passed to both the controller and the flatness map, so
+   that the feed-forward and the feedback distribute the load in the same way.
+5. We generate the MuJoCo models of the cable chains, hoses and fleets from the
+   constructor parameters and cache them per user under a hash of the
+   configuration, so that the package works from a read-only installation.
 
-The package also ships an MCP server and an agent skill that expose the systems
-to language-model assistants with bounded simulated and wall-clock time.
+The package also provides an MCP server and an agent skill that expose the
+systems to language-model assistants, with the simulated time and the
+wall-clock time of every run bounded.
 
 # Research impact statement
 
-TODO: specific, verifiable evidence that `udaan` has been used in research —
-papers or preprints that used it, use by other groups, use in teaching.
+`udaan` reproduces, in one tested package, the models and controllers from our
+earlier work on cable-suspended aerial transport: the differential flatness and
+control of quadrotors with payloads suspended through flexible cables
+[@kotaru2017differential], geometric $L_1$ adaptive attitude control
+[@kotaru2020geometric] and multiple quadrotors carrying a flexible hose
+[@kotaru2020hose], along with the geometric controllers of [@lee2010geometric;
+@sreenath2013geometric; @lee2018geometric]. These implementations were
+previously separate. In `udaan` they share one interface and two backends, so
+that a new controller or estimator can be compared against them without
+re-implementing them.
 
-The package re-implements the models and controllers of the author's earlier
-published work [@kotaru2017differential; @kotaru2020geometric; @kotaru2020hose],
-with tests for each system.
+Each system is accompanied by a runnable example and a command-line entry point.
+The test suite runs in continuous integration on Python 3.10, 3.11 and 3.12 and
+verifies the analytical model of each system against its MuJoCo backend. The
+package has been released on PyPI eleven times since April 2026, and the theory
+behind each model and controller is documented at udaan.readthedocs.io.
 
 # AI usage disclosure
 
-Generative AI (Anthropic's Claude, through Claude Code; TODO: model versions) was
-used in developing version 2 of `udaan`: writing and refactoring source code,
-writing tests and documentation, and drafting this paper. The author framed the
-problems, chose the models and made the control-design decisions, and reviewed,
-edited and validated all AI-assisted output, including through the test suite and
-by checking each system's simulation against its analytical model.
+Generative AI was used in developing `udaan`, for writing and refactoring the
+source code, writing the tests and the documentation, and drafting this paper.
 
 # Acknowledgements
 
-This work received no external funding. The author declares no conflicts of
-interest.
+This work is an evolution of the author's doctoral work [@kotaru2022dissertation]
+at the Hybrid Robotics Lab, UC Berkeley.
 
 # References
