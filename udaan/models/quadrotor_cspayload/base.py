@@ -150,6 +150,9 @@ class QuadrotorCsPayloadBase:
         # Physics substeps taken since reset(); the clock is derived from it.
         self._substeps_taken = 0
         self.verbose = kwargs.get("verbose", 0)
+        # Set by _init_default_controllers(); the parameter setters sync the
+        # controllers only once they exist.
+        self._controllers_ready = False
 
         # System parameters
         self._mass = DEFAULT_M1_QUAD_MASS
@@ -240,6 +243,37 @@ class QuadrotorCsPayloadBase:
         self._att_controller = control.quadrotor.GeometricAttitudeController(
             inertia=self._inertia, kp=design.attitude_kp, kd=design.attitude_kd
         )
+        self._default_att_controller = self._att_controller
+        self._controllers_ready = True
+
+    def _sync_default_controllers(self):
+        """Push the current ``m_Q``, ``J``, ``m_L`` and ``ℓ`` into the controllers.
+
+        The controllers cache their parameters, so a setter that wrote only
+        ``self._…`` would leave the cascade flying a different machine than the
+        one being integrated: a payload controller built for a lighter payload
+        feeds forward too little thrust and the payload settles below its
+        setpoint. The sync is duck-typed: the payload controller takes the
+        parameters through ``sync_from_model`` when it has one, a position
+        controller exposing ``mass`` and an attitude controller exposing
+        ``inertia`` are written to whether or not this class built them, and
+        a controller exposing none of these is left alone. The attitude gains
+        follow the payload controller's time-scale design only on the
+        attitude controller this model built.
+        """
+        if not self._controllers_ready:
+            return
+        sync = getattr(self._payload_controller, "sync_from_model", None)
+        if sync is not None:
+            sync(self)
+        if hasattr(self._pos_controller, "mass"):
+            self._pos_controller.mass = self._mass
+        if hasattr(self._att_controller, "inertia"):
+            self._att_controller.inertia = self._inertia
+        design = getattr(self._payload_controller, "design_gains", None)
+        if design is not None and self._att_controller is self._default_att_controller:
+            self._att_controller._gains.kp = np.array(design.attitude_kp)
+            self._att_controller._gains.kd = np.array(design.attitude_kd)
 
     @property
     def position_controller(self):
@@ -319,6 +353,7 @@ class QuadrotorCsPayloadBase:
     def mass(self, value):
         check_positive(value, "mass", warn_below=MIN_PHYSICAL_MASS)
         self._mass = float(value)
+        self._sync_default_controllers()
 
     @property
     def inertia(self):
@@ -337,6 +372,7 @@ class QuadrotorCsPayloadBase:
             raise ValueError(f"inertia must be positive definite; got {value.tolist()}")
         self._inertia = value
         self._inertia_inv = np.linalg.inv(value)
+        self._sync_default_controllers()
 
     @property
     def inertia_inv(self):
@@ -357,6 +393,7 @@ class QuadrotorCsPayloadBase:
     def payload_mass(self, value: float):
         check_positive(value, "payload_mass", warn_below=MIN_PHYSICAL_MASS)
         self._payload_mass = float(value)
+        self._sync_default_controllers()
 
     @property
     def cable_mass(self) -> float:
@@ -381,6 +418,7 @@ class QuadrotorCsPayloadBase:
     def cable_length(self, value: float):
         check_positive(value, "cable_length")
         self._cable_length = float(value)
+        self._sync_default_controllers()
 
     # ─── Dynamics ──────────────────────────────────────────────────
 

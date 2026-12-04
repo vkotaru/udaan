@@ -278,14 +278,13 @@ def quad_payload(
         mdl = QuadrotorCsPayloadBase()
 
     # The model refuses a non-positive or non-finite length, and the link chain
-    # any length but its MJCF's.
+    # any length but its MJCF's. The setter re-designs the default controllers
+    # for the new ℓ.
     if cable_length is not None:
         try:
             mdl.cable_length = cable_length
         except ValueError as err:
             raise ScenarioError(f"--cable-length: {err}.") from err
-        # The default controllers' gains and feed-forward are designed for ℓ.
-        mdl._init_default_controllers()
 
     # Each trajectory binds `get_full`, whose owner also has `get_jet`, so the
     # cable and airframe feed-forwards both engage. The payload starts at rest

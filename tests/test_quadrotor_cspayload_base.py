@@ -3,6 +3,7 @@
 import numpy as np
 import pytest
 
+from udaan.control.quadrotor import GeometricAttitudeController
 from udaan.control.quadrotor_cspayload import QuadCSPayloadController
 from udaan.core import defaults as D
 from udaan.manif import S2, SO3, TS2, TSO3
@@ -343,11 +344,38 @@ class TestMachine:
         np.testing.assert_array_equal(ctrl.inertia, mdl.inertia)
         np.testing.assert_array_equal(mdl.attitude_controller.inertia, mdl.inertia)
 
+    def test_setting_a_parameter_syncs_the_default_controllers(self):
+        mdl = QuadrotorCsPayloadBase()
+        mdl.mass, mdl.payload_mass, mdl.cable_length = 0.8, 0.3, 1.5
+        mdl.inertia = np.diag([0.006, 0.006, 0.01])
+        ctrl = mdl.payload_controller
+        assert (ctrl.mass_q, ctrl.mass_l, ctrl.cable_length) == (0.8, 0.3, 1.5)
+        np.testing.assert_array_equal(ctrl.inertia, mdl.inertia)
+        assert mdl.position_controller.mass == 0.8
+        np.testing.assert_array_equal(mdl.attitude_controller.inertia, mdl.inertia)
+        np.testing.assert_array_equal(
+            mdl.attitude_controller._gains.kp, ctrl.design_gains.attitude_kp
+        )
+
+    def test_a_substituted_controller_is_left_alone(self):
+        class Bare:
+            def compute(self, *args):
+                return np.zeros(3)
+
+        mdl = QuadrotorCsPayloadBase()
+        bare = Bare()
+        mdl.payload_controller = bare
+        own_attitude = GeometricAttitudeController(inertia=np.eye(3), kp=[1.0, 1.0, 1.0])
+        mdl.attitude_controller = own_attitude
+        mdl.payload_mass = 0.3
+        assert not hasattr(bare, "mass_l")
+        np.testing.assert_array_equal(own_attitude.inertia, mdl.inertia)
+        np.testing.assert_array_equal(own_attitude._gains.kp, [1.0, 1.0, 1.0])
+
     def test_a_heavier_payload_hovers_on_its_setpoint(self):
         """The controller's ``(m_Q + m_L) g`` is the model's, so hover has no offset."""
         mdl = QuadrotorCsPayloadBase()
         mdl.payload_mass = 0.3
-        mdl._init_default_controllers()
         target = np.array([0.0, 0.0, 1.0])
         mdl.payload_controller.setpoint = lambda t: (target, np.zeros(3), np.zeros(3))
         mdl.simulate(8.0, payload_position=target)

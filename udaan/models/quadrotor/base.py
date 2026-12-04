@@ -7,6 +7,7 @@ default, four times per outer step, on every input path (see
 :class:`QuadrotorBase`).
 """
 
+import copy
 import time
 from dataclasses import dataclass, field
 
@@ -158,6 +159,9 @@ class QuadrotorBase:
         # Physics substeps taken since reset(); the clock is derived from it.
         self._substeps_taken = 0
         self.verbose = kwargs.get("verbose", 0)
+        # Set by _init_default_controllers(); the parameter setters sync the
+        # controllers only once they exist.
+        self._controllers_ready = False
 
         # System parameters
         self._mass = DEFAULT_M1_QUAD_MASS
@@ -217,8 +221,39 @@ class QuadrotorBase:
     # ─── Controllers ───────────────────────────────────────────────
 
     def _init_default_controllers(self):
+        """Build the default controllers for this model's ``m`` and ``J``.
+
+        The position PD carries the mass for its hover feed-forward and the
+        attitude controller the inertia; :meth:`_sync_default_controllers`
+        keeps both in step with the model's parameters afterwards.
+        """
         self._att_controller = control.quadrotor.GeometricAttitudeController(inertia=self._inertia)
         self._pos_controller = control.quadrotor.PositionPDController(mass=self._mass)
+        self._controllers_ready = True
+
+    def _sync_default_controllers(self):
+        """Push the current ``m`` and ``J`` into the controllers.
+
+        The controllers cache their parameters, so a setter that wrote only
+        ``self._…`` would leave the closed loop flying a different machine than
+        the one being integrated: a position PD built for a lighter airframe
+        feeds forward too little thrust and the vehicle never holds its
+        setpoint. The sync is duck-typed: a controller exposing ``mass`` or
+        ``inertia`` is written to whether or not this class built it; one
+        exposing ``sync_from_model`` takes the parameters itself; one exposing
+        neither is left alone.
+        """
+        if not self._controllers_ready:
+            return
+        for controller, attribute, value in (
+            (self._pos_controller, "mass", self._mass),
+            (self._att_controller, "inertia", self._inertia),
+        ):
+            sync = getattr(controller, "sync_from_model", None)
+            if sync is not None:
+                sync(self)
+            elif hasattr(controller, attribute):
+                setattr(controller, attribute, value)
 
     @property
     def position_controller(self):
@@ -340,6 +375,7 @@ class QuadrotorBase:
     @mass.setter
     def mass(self, value):
         self._mass = value
+        self._sync_default_controllers()
 
     @property
     def inertia(self):
@@ -351,6 +387,7 @@ class QuadrotorBase:
             value = np.diag(value)
         self._inertia = value
         self._inertia_inv = np.linalg.inv(value)
+        self._sync_default_controllers()
 
     # ─── Dynamics ──────────────────────────────────────────────────
 
@@ -549,9 +586,11 @@ class QuadrotorBase:
             if callable(reset):
                 reset()
         self.state.reset()
+        # The integrator updates the state in place, so the state holds copies
+        # of the caller's arrays and manifold elements rather than the objects.
         for key in _SUPPORTED_RESET_KWARGS:
             if key in kwargs:
-                setattr(self.state, key, kwargs[key])
+                setattr(self.state, key, copy.deepcopy(kwargs[key]))
 
     def simulate(self, tf, **kwargs):
         """Run closed-loop simulation to time tf."""
