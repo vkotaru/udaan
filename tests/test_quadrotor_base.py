@@ -50,6 +50,48 @@ class TestQuadrotorUnit:
         mdl.mass = 2.0
         assert mdl.mass == 2.0
 
+    def test_reset_copies_its_arguments(self):
+        """The integrator updates the state in place; the caller's objects stay as given."""
+        mdl = QuadrotorBase()
+        position = np.array([0.3, -0.2, 1.5])
+        velocity = np.array([0.1, 0.0, 0.0])
+        omega = TSO3(np.array([0.1, 0.0, 0.0]))
+        mdl.reset(position=position, velocity=velocity, angular_velocity=omega)
+        for _ in range(20):
+            mdl.step(np.zeros(3))
+        assert not np.array_equal(mdl.state.position, position)
+        np.testing.assert_array_equal(position, [0.3, -0.2, 1.5])
+        np.testing.assert_array_equal(velocity, [0.1, 0.0, 0.0])
+        np.testing.assert_array_equal(np.asarray(omega), [0.1, 0.0, 0.0])
+
+    def test_setting_a_parameter_syncs_the_default_controllers(self):
+        mdl = QuadrotorBase()
+        mdl.mass = 1.5
+        assert mdl.position_controller.mass == 1.5
+        J = np.diag([0.004, 0.005, 0.009])
+        mdl.inertia = J
+        np.testing.assert_array_equal(mdl.attitude_controller.inertia, J)
+
+    def test_a_substituted_controller_without_the_attribute_is_left_alone(self):
+        class Bare:
+            def compute(self, *args):
+                return np.zeros(3)
+
+        mdl = QuadrotorBase()
+        bare = Bare()
+        mdl.position_controller = bare
+        mdl.mass = 1.5
+        assert not hasattr(bare, "mass")
+
+    def test_a_heavier_airframe_hovers_on_its_setpoint(self):
+        """The position PD's feed-forward weight is the model's, so hover has no offset."""
+        mdl = QuadrotorBase()
+        mdl.mass = 2 * mdl.mass
+        target = np.array([0.0, 0.0, 2.0])
+        mdl.position_controller.setpoint = lambda t: (target, np.zeros(3), np.zeros(3))
+        mdl.simulate(4.0, position=target.copy())
+        assert np.linalg.norm(mdl.state.position - target) < 0.005
+
     def test_state_types(self):
         mdl = QuadrotorBase()
         mdl.reset()

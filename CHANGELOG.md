@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- `QuadrotorBase.reset()` stores copies of the `position`, `velocity`, `orientation` and
+  `angular_velocity` it is given. The integrator updates the state in place, so the caller's
+  arrays and manifold elements are no longer written to during a run.
+- `QuadrotorBase` and `QuadrotorCsPayloadBase` have `_sync_default_controllers()`, called
+  from the `mass`, `inertia`, `payload_mass` and `cable_length` setters, as M3–M6 already do.
+  Setting a physical parameter after construction updates the default controllers' masses,
+  inertia and designed gains; a substituted controller is written to only through `mass`,
+  `inertia` or `sync_from_model` when it exposes one. The MuJoCo backends inherit this through
+  their setters.
+
 ## 2.0.1 — 2026-12-01
 
 - The shared MuJoCo scene (`scene.xml`) has a white sky and a near-white floor, so the
