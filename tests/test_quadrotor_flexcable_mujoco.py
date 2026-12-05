@@ -221,6 +221,17 @@ class TestMujocoSetup:
             with pytest.raises(ValueError, match=kwarg):
                 QuadrotorFlexCableMujoco(render=False, num_links=2, **{kwarg: [0.1, 0.1]})
 
+    def test_a_link_mass_or_length_the_file_does_not_have_is_refused(self):
+        """The setters accept the file's own values and refuse any other."""
+        mdl = QuadrotorFlexCableMujoco(render=False, num_links=2)
+        for attr, keyword in (("link_masses", "cable_mass"), ("link_lengths", "cable_length")):
+            before = np.asarray(getattr(mdl, attr)).copy()
+            with pytest.raises(ValueError, match=keyword):
+                setattr(mdl, attr, 1.5 * before)
+            np.testing.assert_array_equal(getattr(mdl, attr), before)
+            setattr(mdl, attr, before.copy())
+            np.testing.assert_array_equal(getattr(mdl, attr), before)
+
     def test_the_asset_name_carries_every_shaping_parameter(self):
         """A changed parameter must not reuse a warm cache entry."""
         args = {

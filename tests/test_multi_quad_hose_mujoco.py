@@ -226,6 +226,16 @@ class TestMujocoSetup:
         with pytest.raises(ValueError, match=match):
             MultiQuadHoseMujoco(num_links=4, attachments=(0, 4), **kwargs)
 
+    def test_a_link_length_the_file_does_not_have_is_refused(self):
+        """The setter accepts the file's own lengths and refuses any other."""
+        mdl = MultiQuadHoseMujoco(num_links=4, attachments=(0, 4))
+        before = np.asarray(mdl.link_lengths).copy()
+        with pytest.raises(ValueError, match="hose_length"):
+            mdl.link_lengths = 1.2 * before
+        np.testing.assert_array_equal(mdl.link_lengths, before)
+        mdl.link_lengths = before.copy()
+        np.testing.assert_array_equal(mdl.link_lengths, before)
+
     def test_non_uniform_masses_are_rejected_at_construction(self):
         with pytest.raises(ValueError, match="uniform masses"):
             MultiQuadHoseMujoco(num_links=4, attachments=(0, 4), masses=[0.4, 0.6])

@@ -11,6 +11,10 @@
   inertia and designed gains; a substituted controller is written to only through `mass`,
   `inertia` or `sync_from_model` when it exposes one. The MuJoCo backends inherit this through
   their setters.
+- `QuadrotorFlexCableMujoco.link_masses` and `.link_lengths`, and
+  `MultiQuadHoseMujoco.link_lengths` (so M7 and M8 as well), accept only the values the loaded
+  MJCF has and raise `ValueError` for any other, naming the constructor keyword that generates
+  the matching asset. The controller and the physics therefore always describe the same chain.
 
 ## 2.0.1 — 2026-12-01
 
