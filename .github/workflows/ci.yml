@@ -18,24 +18,37 @@ jobs:
       - run: ruff check
       - run: ruff format --check
 
+  # The package is pure Python with no version-specific code paths, so the
+  # suite runs once, on the newest supported interpreter, across all four
+  # runner cores. The oldest supported interpreter gets an import check below.
   test:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        python-version: ["3.10", "3.11", "3.12"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: "3.12"
       # OSMesa is a software OpenGL, so the MCP render_video test draws frames on a
       # runner with no GPU and no EGL; the test fails on CI if it cannot render.
       - run: sudo apt-get update && sudo apt-get install -y libosmesa6-dev
       - run: pip install -e ".[dev,mcp]"
-      - run: pytest tests/ -v
+      - run: pytest tests/ -v -n 4
         env:
           MUJOCO_GL: osmesa
           PYOPENGL_PLATFORM: osmesa
+
+  # Guards the requires-python floor: syntax or stdlib use that 3.10 lacks
+  # fails here in seconds rather than at a user's install.
+  compat:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - run: pip install -e ".[mcp]"
+      - run: python -m compileall -q udaan
+      - run: python -c "import udaan, udaan.models, udaan.flatness, udaan.control, udaan.cli"
 
   build:
     runs-on: ubuntu-latest
