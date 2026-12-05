@@ -379,17 +379,12 @@ class MultiQuadHoseMujoco(MultiQuadHoseBase):
         model = self._mjMdl.model
         n = self._num_links
 
-        lengths = np.zeros(n)
         vertex_masses = np.zeros(n + 1)
         vertex_masses[0] = float(model.body_mass[self._root_body_id])
         for i in range(n):
-            body_id = int(self._link_body_id[i])
-            # The ball joint sits half a link above the body's own origin, so
-            # the link's length is twice that offset. Read from the joint, not
-            # the geom — see _GEOMETRY_TOL.
-            lengths[i] = 2.0 * abs(float(model.jnt_pos[int(self._link_jnt_id[i]), 2]))
-            vertex_masses[i + 1] = float(model.body_mass[body_id])
+            vertex_masses[i + 1] = float(model.body_mass[int(self._link_body_id[i])])
 
+        lengths = self._mjcf_link_lengths()
         if not np.allclose(lengths, self._link_lengths, rtol=0.0, atol=_GEOMETRY_TOL):
             raise RuntimeError(
                 "link_lengths disagree with the MJCF's joint anchors:\n"
@@ -403,6 +398,21 @@ class MultiQuadHoseMujoco(MultiQuadHoseBase):
         self.masses = np.array([model.body_mass[i] for i in self._quad_body_id])
         self.vertex_masses = vertex_masses
         self.inertias = np.stack([self._mjcf_inertia(int(i)) for i in self._quad_body_id])
+
+    def _mjcf_link_lengths(self) -> np.ndarray:
+        """Per-link lengths as the file has them, from the ball-joint anchors.
+
+        The ball joint sits half a link above the body's own origin, so the
+        link's length is twice that offset. Read from the joint, not the geom
+        (see ``_GEOMETRY_TOL``).
+        """
+        model = self._mjMdl.model
+        return np.array(
+            [
+                2.0 * abs(float(model.jnt_pos[int(self._link_jnt_id[i]), 2]))
+                for i in range(self._num_links)
+            ]
+        )
 
     def _mjcf_inertia(self, body: int) -> np.ndarray:
         """Body ``body``'s inertia tensor in its own frame, ``R diag(I) Rᵀ``.
@@ -471,9 +481,23 @@ class MultiQuadHoseMujoco(MultiQuadHoseBase):
                 model.body_mass[body_id] = mass
                 model.body_inertia[body_id] = 0.4 * mass * radii[v] ** 2
 
-    # `link_lengths` deliberately keeps the base setter: pushing a length back
-    # into the file would mean re-deriving the whole body tree, which is the
-    # generator's job — regenerate with a different hose_length instead.
+    @MultiQuadHoseBase.link_lengths.setter  # type: ignore[attr-defined]
+    def link_lengths(self, value):
+        """Accept only the link lengths the loaded MJCF has.
+
+        The lengths are the body tree's joint anchors, which the generator
+        lays out; construct with ``hose_length`` to get a different hose.
+        """
+        if getattr(self, "_mjMdl", None) is not None:
+            requested = self._broadcast(value, "link_lengths", self._num_links)
+            in_file = self._mjcf_link_lengths()
+            if not np.allclose(requested, in_file, rtol=0.0, atol=_GEOMETRY_TOL):
+                raise ValueError(
+                    f"link_lengths = {requested.tolist()} disagrees with the loaded MJCF, whose "
+                    f"link_lengths are {in_file.tolist()}; the hose is set by its file, so "
+                    "construct with hose_length instead"
+                )
+        MultiQuadHoseBase.link_lengths.fset(self, value)  # type: ignore[attr-defined]
 
     # ─── Reset ─────────────────────────────────────────────────────
 

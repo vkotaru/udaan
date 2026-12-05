@@ -130,8 +130,7 @@ class QuadrotorFlexCableMujoco(QuadrotorFlexCableBase):
             raise ValueError(
                 "the MuJoCo backend derives link masses and lengths from the generated "
                 "MJCF, so `link_masses`/`link_lengths` constructor arguments would be "
-                "silently overwritten; pass cable_length/cable_mass/payload_mass "
-                "instead, or assign `mdl.link_masses` after construction"
+                "silently overwritten; pass cable_length/cable_mass/payload_mass instead"
             )
         if "inertia" in kwargs:
             raise ValueError(
@@ -294,23 +293,15 @@ class QuadrotorFlexCableMujoco(QuadrotorFlexCableBase):
         parameter maps to exactly one MJCF body.
         """
         model = self._mjMdl.model
-        n = self._num_links
-
-        lengths = np.zeros(n)
-        link_body_masses = np.zeros(n)
-        for i in range(n):
+        for i in range(self._num_links):
             body_id = int(self._link_body_id[i])
             if int(model.body_geomnum[body_id]) != 2:
                 raise RuntimeError(
                     f"link body {i} carries {int(model.body_geomnum[body_id])} geoms, expected "
                     "2 (the massless link and its vertex mass)"
                 )
-            # The ball joint sits half a link above the body's own origin, so
-            # the link's length is twice that offset. Read from the joint, not
-            # the geom — see _GEOMETRY_TOL.
-            lengths[i] = 2.0 * abs(float(model.jnt_pos[int(self._link_jnt_id[i]), 2]))
-            link_body_masses[i] = float(model.body_mass[body_id])
 
+        lengths = self._mjcf_link_lengths()
         if not np.allclose(lengths, self._link_lengths, rtol=0.0, atol=_GEOMETRY_TOL):
             raise RuntimeError(
                 "link_lengths disagree with the MJCF's joint anchors:\n"
@@ -318,13 +309,46 @@ class QuadrotorFlexCableMujoco(QuadrotorFlexCableBase):
                 f"  MJCF:  {lengths.tolist()}"
             )
         self.link_lengths = lengths
-
-        lumped = link_body_masses.copy()
-        lumped[-1] += float(model.body_mass[self._payload_body_id])
-        self.link_masses = lumped
+        self.link_masses = self._mjcf_link_masses()
 
         self.mass = float(model.body_mass[self._quad_body_id])
         self.inertia = self._mjcf_inertia(self._quad_body_id)
+
+    def _mjcf_link_lengths(self) -> np.ndarray:
+        """Per-link lengths as the file has them, from the ball-joint anchors.
+
+        The ball joint sits half a link above the body's own origin, so the
+        link's length is twice that offset. Read from the joint, not the geom
+        (see ``_GEOMETRY_TOL``).
+        """
+        model = self._mjMdl.model
+        return np.array(
+            [
+                2.0 * abs(float(model.jnt_pos[int(self._link_jnt_id[i]), 2]))
+                for i in range(self._num_links)
+            ]
+        )
+
+    def _mjcf_link_masses(self) -> np.ndarray:
+        """Per-link lumped masses as the file has them.
+
+        Each link body's mass is its vertex sphere's, read onto that link's
+        distal end; the payload body's mass is added to the last one.
+        """
+        model = self._mjMdl.model
+        lumped = np.array([float(model.body_mass[int(b)]) for b in self._link_body_id])
+        lumped[-1] += float(model.body_mass[self._payload_body_id])
+        return lumped
+
+    def _refuse_unless_in_file(self, name: str, value, in_file: np.ndarray, keywords: str):
+        """Raise unless ``value`` is what the loaded MJCF already has for ``name``."""
+        requested = self._broadcast(value, name)
+        if not np.allclose(requested, in_file, rtol=0.0, atol=_GEOMETRY_TOL):
+            raise ValueError(
+                f"{name} = {requested.tolist()} disagrees with the loaded MJCF, whose {name} "
+                f"are {in_file.tolist()}; the chain is set by its file, so construct with "
+                f"{keywords} instead"
+            )
 
     def _mjcf_inertia(self, body: int) -> np.ndarray:
         """Body ``body``'s inertia tensor in its own frame, ``R diag(I) Rᵀ``.
@@ -369,11 +393,33 @@ class QuadrotorFlexCableMujoco(QuadrotorFlexCableBase):
             self._mjMdl.model.body_inertia[self._quad_body_id] = moments
             self._mjMdl.model.body_iquat[self._quad_body_id] = quat
 
-    # `link_masses` and `link_lengths` deliberately keep the base setters: they
-    # change the analytical parameters only. Pushing a joint mass or a link
-    # length back into the file would mean re-deriving the vertex spheres (and,
-    # for a length change, the whole body tree), which is the generator's
-    # job — regenerate with a different cable_mass/cable_length instead.
+    @QuadrotorFlexCableBase.link_masses.setter  # type: ignore[attr-defined]
+    def link_masses(self, value):
+        """Accept only the link masses the loaded MJCF has.
+
+        A link mass is a vertex sphere in the file and the last one also
+        carries the payload body, so a new value has no single body to go to;
+        a different chain is a different file. Construct with ``cable_mass``
+        and ``payload_mass`` to get one.
+        """
+        if getattr(self, "_mjMdl", None) is not None:
+            self._refuse_unless_in_file(
+                "link_masses", value, self._mjcf_link_masses(), "cable_mass/payload_mass"
+            )
+        QuadrotorFlexCableBase.link_masses.fset(self, value)  # type: ignore[attr-defined]
+
+    @QuadrotorFlexCableBase.link_lengths.setter  # type: ignore[attr-defined]
+    def link_lengths(self, value):
+        """Accept only the link lengths the loaded MJCF has.
+
+        The lengths are the body tree's joint anchors, which the generator
+        lays out; construct with ``cable_length`` to get a different chain.
+        """
+        if getattr(self, "_mjMdl", None) is not None:
+            self._refuse_unless_in_file(
+                "link_lengths", value, self._mjcf_link_lengths(), "cable_length"
+            )
+        QuadrotorFlexCableBase.link_lengths.fset(self, value)  # type: ignore[attr-defined]
 
     # ─── Reset ─────────────────────────────────────────────────────
 
