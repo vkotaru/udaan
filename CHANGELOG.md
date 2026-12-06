@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `QuadrotorCsPayloadMujoco.reset()` starts the airframe at the MJCF's spawn position when
+  neither `position` nor `payload_position` is given, so the cable and payload hang clear of
+  the ground plane, and raises `ValueError` for a state that starts two geoms interpenetrating
+  by more than `MAX_RESET_PENETRATION` (1 mm), which MuJoCo would resolve as a contact impulse
+  on the first step.
 - `QuadrotorBase.reset()` and `QuadrotorCsPayloadBase.reset()` (and so the MuJoCo backend of
   M2) accept `orientation`, `angular_velocity`, `cable_attitude` and `cable_angular_velocity`
   as plain arrays or as `SO3`/`TSO3`/`S2`/`TS2` elements, and store the manifold type, so the

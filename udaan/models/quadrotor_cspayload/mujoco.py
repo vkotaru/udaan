@@ -31,6 +31,11 @@ _LINKS_RESET_KWARGS = (
     "cable_angular_velocity",
 )
 
+#: The deepest interpenetration between two geoms, in metres, that
+#: :meth:`QuadrotorCsPayloadMujoco.reset` accepts: a body resting on the ground
+#: passes, a buried one is refused.
+MAX_RESET_PENETRATION = 1e-3
+
 #: The tendon's limit time constant, in MuJoCo timesteps: ``solreflimit`` is
 #: written as ``(TENDON_LIMIT_TIMESTEPS · h, 1)`` from the timestep ``h = dt/N``,
 #: the stiffest limit MuJoCo integrates stably, so the cable holds its length.
@@ -139,6 +144,9 @@ class QuadrotorCsPayloadMujoco(QuadrotorCsPayloadBase):
             ]
 
         self._read_mjcf_parameters()
+        # The airframe's position in the MJCF, where reset() starts it by default.
+        i = self._mj_quad_pos_index
+        self._spawn_position = np.array(self._mjMdl.model.qpos0[i : i + 3], dtype=float)
 
         # Rebuild the controllers for the machine the MJCF describes
         self._init_default_controllers()
@@ -300,11 +308,19 @@ class QuadrotorCsPayloadMujoco(QuadrotorCsPayloadBase):
         ``payload_velocity`` when given, else ``v_Q + ℓ (ω × q)``; the tendon
         writes both bodies' velocities from them, so the cable rate reads back.
 
+        Without ``position`` or ``payload_position`` the airframe starts at
+        the MJCF's spawn position (``z = 3`` m on the tendon, ``2`` m on the
+        link chain) and the payload at ``ℓ q`` from it, clear of the ground
+        plane; the analytical model's default, the origin, would bury the
+        cable and payload in the ground.
+
         Raises:
             ValueError: for both ``payload_velocity`` and
                 ``cable_angular_velocity``; on the link chain, for
                 ``payload_velocity`` or any keyword it does not honour, or for
-                both ``position`` and ``payload_position``.
+                both ``position`` and ``payload_position``; for a state that
+                starts two geoms (the ground plane included) interpenetrating
+                by more than :data:`MAX_RESET_PENETRATION`.
         """
         self._check_velocity_kwargs(kwargs)
         if self._model_type == self.MODEL_TYPE.LINKS:
@@ -322,6 +338,8 @@ class QuadrotorCsPayloadMujoco(QuadrotorCsPayloadBase):
                     "the link chain places the payload from the airframe: pass position or "
                     "payload_position, not both"
                 )
+        if "position" not in kwargs and "payload_position" not in kwargs:
+            kwargs = {**kwargs, "position": self._spawn_position.copy()}
         self.t = 0.0
         self._mjMdl.reset()
         super().reset(**kwargs)
@@ -332,7 +350,33 @@ class QuadrotorCsPayloadMujoco(QuadrotorCsPayloadBase):
             self._reset_nlink_model()
 
         self._mjMdl.data.time = self.t
+        self._check_reset_penetration()
         self._query_latest_state()
+
+    def _check_reset_penetration(self):
+        """Raise if the state just written starts two geoms interpenetrating.
+
+        MuJoCo resolves a penetration through its contact constraint within a
+        few timesteps, so a buried start becomes an impulse on the first
+        :meth:`step`: on the link chain it whips the light links and the
+        integration diverges.
+        """
+        m, d = self._mjMdl.model, self._mjMdl.data
+        mujoco.mj_fwdPosition(m, d)
+        if d.ncon == 0:
+            return
+        deepest = int(np.argmin(d.contact.dist[: d.ncon]))
+        depth = -float(d.contact.dist[deepest])
+        if depth <= MAX_RESET_PENETRATION:
+            return
+        g1, g2 = (int(g) for g in d.contact.geom[deepest])
+        names = [mujoco.mj_id2name(m, mujoco.mjtObj.mjOBJ_GEOM, g) or f"geom {g}" for g in (g1, g2)]
+        raise ValueError(
+            f"{type(self).__name__}.reset() would start {names[0]!r} and {names[1]!r} "
+            f"interpenetrating by {depth:.3f} m (airframe at z = {self.state.position[2]:.3f} m, "
+            f"payload at z = {self.state.payload_position[2]:.3f} m): place the system "
+            "above the ground with position or payload_position"
+        )
 
     def _reset_tendon_model(self):
         from scipy.spatial.transform import Rotation as sp_rot
