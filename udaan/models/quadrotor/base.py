@@ -38,7 +38,7 @@ from ...core.validation import check_positive
 from ...flatness import Jet, Quadrotor, QuadrotorFlats, yaw_jet
 from ...manif import SO3, TSO3
 from ...utils.logging import get_logger
-from .._kwargs import check_reset_kwargs
+from .._kwargs import check_reset_kwargs, rewrap
 
 _logger = get_logger(__name__)
 
@@ -588,9 +588,15 @@ class QuadrotorBase:
         self.state.reset()
         # The integrator updates the state in place, so the state holds copies
         # of the caller's arrays and manifold elements rather than the objects.
+        # The attitude and its rate are stored as manifold elements, whether
+        # the caller passed an element or a plain array.
+        wraps = {"orientation": SO3, "angular_velocity": TSO3}
         for key in _SUPPORTED_RESET_KWARGS:
             if key in kwargs:
-                setattr(self.state, key, copy.deepcopy(kwargs[key]))
+                if key in wraps:
+                    setattr(self.state, key, rewrap(wraps[key], kwargs[key]))
+                else:
+                    setattr(self.state, key, copy.deepcopy(kwargs[key]))
 
     def simulate(self, tf, **kwargs):
         """Run closed-loop simulation to time tf."""

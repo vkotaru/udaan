@@ -45,7 +45,7 @@ from ...flatness import Jet, QuadrotorCsPayload, QuadrotorCsPayloadFlats, yaw_je
 from ...flatness.feasibility import format_intervals, infeasible_intervals
 from ...manif import S2, SO3, TS2, TSO3, zoh_step
 from ...utils.logging import get_logger
-from .._kwargs import check_reset_kwargs
+from .._kwargs import check_reset_kwargs, rewrap
 from .._rates import attitude_updates_per_step, physics_steps_per_step
 from ..quadrotor.base import _ThrustCommand
 
@@ -595,13 +595,23 @@ class QuadrotorCsPayloadBase:
             if callable(reset):
                 reset()
         self.state.reset()
+        # Attitudes and their rates are stored as manifold elements, whether
+        # the caller passed an element or a plain array.
+        wraps = {
+            "orientation": SO3,
+            "angular_velocity": TSO3,
+            "cable_attitude": S2,
+            "cable_angular_velocity": TS2,
+        }
         for key in _SUPPORTED_RESET_KWARGS:
             if key in kwargs:
                 v = kwargs[key]
+                if key in wraps:
+                    v = rewrap(wraps[key], v)
                 # Copy ndarray inputs: _zoh() does in-place += on payload_position
                 # and payload_velocity, which would otherwise silently mutate
                 # caller arrays across repeated sims (e.g. shared EVAL_STARTS).
-                if isinstance(v, np.ndarray):
+                elif isinstance(v, np.ndarray):
                     v = v.copy()
                 setattr(self.state, key, v)
 

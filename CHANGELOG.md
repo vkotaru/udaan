@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `QuadrotorBase.reset()` and `QuadrotorCsPayloadBase.reset()` (and so the MuJoCo backend of
+  M2) accept `orientation`, `angular_velocity`, `cable_attitude` and `cable_angular_velocity`
+  as plain arrays or as `SO3`/`TSO3`/`S2`/`TS2` elements, and store the manifold type, so the
+  attitude controllers can read the state after a reset with plain arrays. The state never
+  aliases the caller's object.
 - `QuadrotorBase.reset()` stores copies of the `position`, `velocity`, `orientation` and
   `angular_velocity` it is given. The integrator updates the state in place, so the caller's
   arrays and manifold elements are no longer written to during a run.
