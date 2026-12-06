@@ -15,10 +15,23 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-if TYPE_CHECKING:
-    from collections.abc import Collection, Iterable
+import numpy as np
 
-__all__ = ["check_reset_kwargs"]
+if TYPE_CHECKING:
+    from collections.abc import Callable, Collection, Iterable
+
+__all__ = ["check_reset_kwargs", "rewrap"]
+
+
+def rewrap(wrap: Callable[[Any], Any], value: Any) -> Any:
+    """``wrap`` applied to a copy of ``value``: a plain array or a manifold element.
+
+    ``wrap`` is a manifold constructor (``SO3``, ``TSO3``, ``S2`` or ``TS2``).
+    Both a plain array and an element of ``wrap``'s own type are accepted, and
+    the result never shares memory with the caller's object, so integrating the
+    state cannot mutate it.
+    """
+    return wrap(np.array(value, dtype=float))
 
 
 def check_reset_kwargs(
