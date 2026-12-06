@@ -95,6 +95,14 @@ both describe the analytical model's defaults — the M1 airframe
 ($m_Q = 0.75$ kg, $J = \mathrm{diag}(0.0053, 0.0049, 0.0098)$ kg·m²) with
 $m_L = 0.15$ kg on $\ell = 1$ m.
 
+Both backends' `reset()` start the airframe at the MJCF's spawn position
+($z = 3$ m on the tendon, $2$ m on the link chain) unless `position` or
+`payload_position` is given, so the payload hangs clear of the ground
+plane. A requested state that starts two geoms, the ground included,
+interpenetrating by more than 1 mm is refused with `ValueError`: MuJoCo
+would resolve it as a contact impulse on the first step, and on the link
+chain that impulse makes the integration diverge.
+
 ## Discretisation in the simulator
 
 The base model uses a zero-order-hold Euler scheme at three rates: a

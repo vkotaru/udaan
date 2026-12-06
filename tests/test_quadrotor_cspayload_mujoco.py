@@ -404,6 +404,68 @@ class TestDivergence:
 
 
 @pytest.mark.mujoco
+class TestResetClearOfTheGround:
+    """reset() starts the system clear of the ground plane, or refuses."""
+
+    @staticmethod
+    def _penetration(mdl):
+        m, d = mdl._mjMdl.model, mdl._mjMdl.data
+        mujoco.mj_fwdPosition(m, d)
+        return max([-float(x) for x in d.contact.dist[: d.ncon]], default=0.0)
+
+    @pytest.mark.parametrize("cable_model", ["tendon", "links"])
+    def test_the_default_reset_starts_at_the_mjcf_spawn(self, cable_model):
+        mdl = QuadrotorCsPayloadMujoco(cable_model=cable_model)
+        mdl.reset()
+        spawn = mdl._mjMdl.model.qpos0[0:3]
+        np.testing.assert_allclose(mdl.state.position, spawn, atol=1e-12)
+        np.testing.assert_allclose(
+            mdl.state.payload_position, spawn - [0.0, 0.0, mdl.cable_length], atol=1e-9
+        )
+        assert mdl.state.payload_position[2] > 0.5
+        assert self._penetration(mdl) == 0.0
+
+    @pytest.mark.parametrize("cable_model", ["tendon", "links"])
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            {"orientation": SO3.from_two_vectors(np.array([0.0, 0.05, 1.0]), np.eye(3)[0])},
+            {"angular_velocity": TSO3(np.array([0.01, -0.02, 0.01]))},
+            {"cable_angular_velocity": TS2(np.array([0.0, 0.05, 0.0]))},
+            {"cable_attitude": S2(np.array([np.sin(0.1), 0.0, -np.cos(0.1)]))},
+        ],
+        ids=["orientation", "angular_velocity", "cable_angular_velocity", "cable_attitude"],
+    )
+    def test_a_perturbed_default_reset_holds_the_payload(self, cable_model, kwargs):
+        """The default setpoint is the payload at z = 1: the link chain spawns there."""
+        mdl = QuadrotorCsPayloadMujoco(cable_model=cable_model)
+        mdl.simulate(1.0, **kwargs)
+        assert np.all(np.isfinite(mdl.state.payload_position))
+        if cable_model == "links":
+            np.testing.assert_allclose(mdl.state.payload_position, [0.0, 0.0, 1.0], atol=0.05)
+
+    @pytest.mark.parametrize("cable_model", ["tendon", "links"])
+    @pytest.mark.parametrize(
+        "kwargs",
+        [{"position": np.zeros(3)}, {"payload_position": np.array([0.0, 0.0, -0.2])}],
+        ids=["airframe-at-origin", "payload-below-ground"],
+    )
+    def test_a_buried_placement_is_refused(self, cable_model, kwargs):
+        mdl = QuadrotorCsPayloadMujoco(cable_model=cable_model)
+        with pytest.raises(ValueError, match="interpenetrating"):
+            mdl.reset(**kwargs)
+
+    @pytest.mark.parametrize("cable_model", ["tendon", "links"])
+    def test_a_payload_resting_on_the_ground_is_accepted(self, cable_model):
+        mdl = QuadrotorCsPayloadMujoco(cable_model=cable_model)
+        m = mdl._mjMdl.model
+        geom = int(np.flatnonzero(m.geom_bodyid == mdl._mj_payload_index)[0])
+        half_height = float(m.geom_size[geom][2 if m.geom_type[geom] == 6 else 0])
+        mdl.reset(payload_position=np.array([0.0, 0.0, half_height]))
+        assert self._penetration(mdl) <= 1e-9
+
+
+@pytest.mark.mujoco
 class TestMujocoController:
     def test_the_feedforward_closes_the_attitude_gap(self):
         rms_ff, angle_ff = fly_lissajous(QuadrotorCsPayloadMujoco(cable_model="tendon"))

@@ -3,7 +3,7 @@
 For every system and backend, each attitude-like keyword the backend honours is
 passed as a plain ``numpy`` array (and again as the manifold element), the
 state is checked for the manifold type, and the default closed loop is run for
-a few steps. The attitude controllers read ``.vector`` / manifold operators off
+one second. The attitude controllers read ``.vector`` / manifold operators off
 the state, so a plain array stored as given fails on the first controller call.
 """
 
@@ -179,7 +179,7 @@ class TestResetStoresManifoldTypes:
 
         mdl.reset(**kwargs)
         _manifold_check(mdl.state, keys)
-        mdl.simulate(0.01, **kwargs)
+        mdl.simulate(1.0, **kwargs)
         _manifold_check(mdl.state, keys)
 
         # The caller's arrays are neither aliased into the state nor mutated.
@@ -201,5 +201,5 @@ class TestResetStoresManifoldTypes:
             k: [MANIFOLD[k](v) for v in val] if isinstance(val, list) else MANIFOLD[k](val)
             for k, val in kwargs.items()
         }
-        mdl.simulate(0.01, **wrapped)
+        mdl.simulate(1.0, **wrapped)
         _manifold_check(mdl.state, keys)
